@@ -1,0 +1,26 @@
+{
+  "name": "LaviLakay — Foyer 4 ½ & Vie de Famille",
+  "short_name": "LaviLakay",
+  "description": "Tableau de bord familial tout-en-un pour un foyer de 4 dans un appartement 4 ½ : ménage, provisions, batch cooking, soins et santé, activités enfants, vêtements, agenda, famille et assistant Gemini.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#FAF7F2",
+  "theme_color": "#1B4332",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='42' fill='%231B4332'/%3E%3Cpath d='M96 42L38 90v12h14v50h34v-30h20v30h34v-50h14V90L96 42z' fill='%23FAF7F2'/%3E%3Ccircle cx='144' cy='52' r='16' fill='%23C85A32'/%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%231B4332'/%3E%3Cpath d='M256 112L101 240v32h37v134h91v-80h54v80h91V272h37v-32L256 112z' fill='%23FAF7F2'/%3E%3Ccircle cx='384' cy='138' r='42' fill='%23C85A32'/%3E%3C/svg%3E",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
