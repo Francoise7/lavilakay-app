@@ -213,6 +213,10 @@
                     <i class="fa-solid fa-plus"></i> Nouvelle semaine
                 </button>
 
+                <button onclick="switchTab('weeks')" class="px-3 py-2 rounded-xl bg-linen border border-forest-700/15 text-ink-800 hover:bg-forest-50 text-xs font-bold flex items-center gap-1.5 transition" title="Gérer et nettoyer l'espace des semaines">
+                    <i class="fa-solid fa-layer-group text-forest-700"></i> <span id="week-count-badge">0 sem.</span>
+                </button>
+
                 <button onclick="openGeminiModal()" class="hidden lg:flex px-4 py-2 rounded-xl bg-gradient-to-r from-forest-700 to-terra-500 text-white text-xs font-bold items-center gap-2 hover:opacity-95 transition shadow-xs">
                     <i class="fa-solid fa-wand-magic-sparkles"></i> Assistant Gemini ✨
                 </button>
@@ -244,7 +248,7 @@
 
     <!-- Pied de page -->
     <footer class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 text-center text-[11px] text-ink-700/60 border-t border-forest-700/10">
-        LaviLakay • Votre foyer 4 ½ organisé au quotidien • Sauvegarde locale automatique
+        LaviLakay • Votre foyer 4 ½ organisé au quotidien • Espace local automatique par semaine
     </footer>
 
     <!-- Navigation Inférieure Mobile -->
@@ -314,6 +318,16 @@
             const d1 = new Date(isoStart + 'T12:00:00');
             const d2 = new Date(isoEnd + 'T12:00:00');
             return Math.round((d2 - d1) / (1000 * 60 * 60 * 24));
+        }
+
+        function estimateStorageKB() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY) || '';
+                const bytes = new Blob([raw]).size;
+                return Math.max(1, Math.round(bytes / 1024));
+            } catch (e) {
+                return 0;
+            }
         }
 
         // =========================================================================
@@ -530,6 +544,27 @@
         // =========================================================================
         // 2. DONNÉES INITIALES (4 ½, FAMILLE DE 4, PROVISIONS, SOINS, VÊTEMENTS)
         // =========================================================================
+        function createEmptyWeek(mondayISO) {
+            const meals = {};
+            const kidsSchedule = {};
+            ORDERED_DAYS.forEach(day => {
+                meals[day] = { morning: '', lunch: '', snack: '', dinner: '', prep: '' };
+                kidsSchedule[day] = {
+                    boy5: { title: '', material: '', duration: '15 min', done: false },
+                    girl3: { title: '', material: '', duration: '15 min', done: false }
+                };
+            });
+            return {
+                id: mondayISO,
+                mondayISO: mondayISO,
+                label: formatWeekLabel(mondayISO),
+                goals: { boy5: '', girl3: '' },
+                meals,
+                batchCooking: [],
+                kidsSchedule
+            };
+        }
+
         function createSampleWeek(mondayISO, isCurrent = false) {
             return {
                 id: mondayISO,
@@ -766,7 +801,7 @@
             try {
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
             } catch (e) {
-                showToast("Espace de stockage local saturé (ex. photos volumineuses).", "error");
+                showToast("Espace de stockage local saturé (ex. photos volumineuses). Pensez à faire un ménage des semaines.", "error");
             }
         }
 
@@ -782,10 +817,11 @@
         }
 
         // =========================================================================
-        // 3. NAVIGATION & SÉLECTEUR MULTI-SEMAINES
+        // 3. NAVIGATION, SÉLECTEUR MULTI-SEMAINES & GESTIONNAIRE D'ESPACE SEMAINES
         // =========================================================================
         const NAV_ITEMS = [
             { id: 'dashboard', label: 'Planning & Jour', icon: 'fa-sun' },
+            { id: 'weeks', label: 'Espace Semaines', icon: 'fa-layer-group' },
             { id: 'cleaning', label: 'Ménage (4 ½)', icon: 'fa-broom' },
             { id: 'provisions', label: 'Provisions & Garde-manger', icon: 'fa-kitchen-set' },
             { id: 'food', label: 'Nourriture & Batch', icon: 'fa-utensils' },
@@ -824,7 +860,7 @@
             if (mobileNav) {
                 mobileNav.innerHTML = NAV_ITEMS.map(item => {
                     const active = state.activeTab === item.id;
-                    const shortLabel = item.id === 'provisions' ? 'Provisions' : (item.id === 'readme' ? 'Guide' : (item.id === 'care' ? 'Soins' : item.label.split(' ')[0]));
+                    const shortLabel = item.id === 'weeks' ? 'Semaines' : (item.id === 'provisions' ? 'Provisions' : (item.id === 'readme' ? 'Guide' : (item.id === 'care' ? 'Soins' : item.label.split(' ')[0])));
                     return `
                         <button onclick="switchTab('${item.id}')" class="flex flex-col items-center justify-center py-1 px-2 rounded-xl shrink-0 transition ${active ? 'text-forest-700 bg-forest-50 font-bold' : 'text-ink-700/70'}">
                             <i class="fa-solid ${item.icon} text-sm mb-0.5 ${active ? 'text-terra-500' : ''}"></i>
@@ -837,8 +873,12 @@
 
         function renderWeekSelector() {
             const sel = document.getElementById('week-selector');
-            if (!sel) return;
+            const badge = document.getElementById('week-count-badge');
             const sortedIds = Object.keys(state.weeks).sort();
+            if (badge) {
+                badge.textContent = `${sortedIds.length} sem.`;
+            }
+            if (!sel) return;
             sel.innerHTML = sortedIds.map(id => {
                 const w = state.weeks[id];
                 const isCur = id === CURRENT_MONDAY ? ' (En cours)' : '';
@@ -866,16 +906,201 @@
             renderApp();
         }
 
-        function createNewWeek() {
+        function createNewWeek(blank = false) {
             const sortedIds = Object.keys(state.weeks).sort();
             const lastMonday = sortedIds[sortedIds.length - 1] || CURRENT_MONDAY;
             const newMonday = addDaysToISO(lastMonday, 7);
-            state.weeks[newMonday] = createSampleWeek(newMonday, false);
+            state.weeks[newMonday] = blank ? createEmptyWeek(newMonday) : createSampleWeek(newMonday, false);
             state.activeWeekId = newMonday;
             state.selectedDate = newMonday;
             saveState();
             renderApp();
             showToast(`Semaine ajoutée : ${formatWeekLabel(newMonday)}`);
+        }
+
+        function duplicateWeekToNext(weekId) {
+            const src = state.weeks[weekId];
+            if (!src) return;
+            let candidate = addDaysToISO(weekId, 7);
+            while (state.weeks[candidate]) {
+                candidate = addDaysToISO(candidate, 7);
+            }
+            const cloned = JSON.parse(JSON.stringify(src));
+            cloned.id = candidate;
+            cloned.mondayISO = candidate;
+            cloned.label = formatWeekLabel(candidate);
+            cloned.batchCooking = (cloned.batchCooking || []).map((b, idx) => ({
+                ...b,
+                id: `bc_dup_${Date.now()}_${idx}`,
+                done: false
+            }));
+            ORDERED_DAYS.forEach(d => {
+                if (cloned.kidsSchedule?.[d]) {
+                    if (cloned.kidsSchedule[d].boy5) cloned.kidsSchedule[d].boy5.done = false;
+                    if (cloned.kidsSchedule[d].girl3) cloned.kidsSchedule[d].girl3.done = false;
+                }
+            });
+            state.weeks[candidate] = cloned;
+            state.activeWeekId = candidate;
+            state.selectedDate = candidate;
+            saveState();
+            renderApp();
+            showToast(`Semaine copiée vers ${formatWeekLabel(candidate)} !`);
+        }
+
+        function clearWeekMealsAndKids(weekId) {
+            const w = state.weeks[weekId];
+            if (!w) return;
+            openConfirmModal(
+                "Vider le contenu de cette semaine ?",
+                `Les repas, le batch cooking et les activités enfants de "${w.label}" seront effacés (la semaine reste dans votre espace).`,
+                () => {
+                    const empty = createEmptyWeek(weekId);
+                    state.weeks[weekId] = {
+                        ...empty,
+                        label: w.label
+                    };
+                    saveState();
+                    renderApp();
+                    showToast(`Contenu vidé pour ${w.label}.`);
+                }
+            );
+        }
+
+        function deleteSingleWeek(weekId) {
+            const keys = Object.keys(state.weeks);
+            if (keys.length <= 1) {
+                showToast("Gardez au moins une semaine active dans l'espace.", "error");
+                return;
+            }
+            const w = state.weeks[weekId];
+            openConfirmModal(
+                "Supprimer cette semaine ?",
+                `Voulez-vous retirer définitivement "${w ? w.label : weekId}" de l'espace de la tablette ?`,
+                () => {
+                    delete state.weeks[weekId];
+                    if (state.activeWeekId === weekId) {
+                        const remaining = Object.keys(state.weeks).sort();
+                        state.activeWeekId = remaining.includes(CURRENT_MONDAY) ? CURRENT_MONDAY : remaining[remaining.length - 1];
+                        state.selectedDate = state.activeWeekId;
+                    }
+                    saveState();
+                    renderApp();
+                    showToast("Semaine supprimée de l'espace.");
+                }
+            );
+        }
+
+        function purgePastWeeks() {
+            const pastKeys = Object.keys(state.weeks).filter(id => id < CURRENT_MONDAY);
+            if (pastKeys.length === 0) {
+                showToast("Aucune semaine passée à nettoyer.");
+                return;
+            }
+            openConfirmModal(
+                `Nettoyer ${pastKeys.length} semaine(s) passée(s) ?`,
+                "Les semaines antérieures à la semaine en cours seront supprimées pour libérer de l'espace. Pensez à exporter un JSON avant si vous voulez les garder.",
+                () => {
+                    pastKeys.forEach(k => delete state.weeks[k]);
+                    if (!state.weeks[state.activeWeekId]) {
+                        if (!state.weeks[CURRENT_MONDAY]) {
+                            state.weeks[CURRENT_MONDAY] = createSampleWeek(CURRENT_MONDAY, true);
+                        }
+                        state.activeWeekId = CURRENT_MONDAY;
+                        state.selectedDate = CURRENT_MONDAY;
+                    }
+                    saveState();
+                    renderApp();
+                    showToast(`${pastKeys.length} semaine(s) passée(s) nettoyée(s).`);
+                }
+            );
+        }
+
+        function countWeekFilledEntries(w) {
+            let count = 0;
+            ORDERED_DAYS.forEach(d => {
+                const m = w.meals?.[d];
+                if (m && (m.morning || m.lunch || m.snack || m.dinner)) count++;
+                const k = w.kidsSchedule?.[d];
+                if (k && (k.boy5?.title || k.girl3?.title)) count++;
+            });
+            count += (w.batchCooking || []).length;
+            return count;
+        }
+
+        function renderWeeksManagerTab() {
+            const sortedIds = Object.keys(state.weeks).sort();
+            const pastCount = sortedIds.filter(id => id < CURRENT_MONDAY).length;
+            const kb = estimateStorageKB();
+
+            return `
+                <div class="space-y-6">
+                    <div class="tactile-card rounded-3xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                        <div>
+                            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-forest-50 text-forest-700 border border-forest-200">Stockage local automatique</span>
+                            <h2 class="font-display font-bold text-2xl sm:text-3xl text-ink-900 mt-1">Espace Semaines & Ménage des Données</h2>
+                            <p class="text-sm text-ink-700/80 mt-1">
+                                Chaque semaine crée automatiquement son espace dédié dans la tablette (<strong>${sortedIds.length} semaine(s)</strong> • ~<strong>${kb} Ko</strong> utilisés). Faites du ménage quand vous le souhaitez.
+                            </p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button onclick="createNewWeek(false)" class="px-3.5 py-2.5 rounded-xl bg-forest-700 text-cream text-xs font-bold hover:bg-forest-800 transition">
+                                <i class="fa-solid fa-plus mr-1"></i> Nouvelle semaine
+                            </button>
+                            <button onclick="createNewWeek(true)" class="px-3.5 py-2.5 rounded-xl bg-forest-50 border border-forest-200 text-forest-700 text-xs font-bold hover:bg-forest-100 transition">
+                                <i class="fa-regular fa-file mr-1"></i> Semaine vierge
+                            </button>
+                            <button onclick="purgePastWeeks()" class="px-3.5 py-2.5 rounded-xl bg-terra-50 border border-terra-200 text-terra-700 text-xs font-bold hover:bg-terra-100 transition ${pastCount === 0 ? 'opacity-50' : ''}">
+                                <i class="fa-solid fa-broom mr-1"></i> Nettoyer passées (${pastCount})
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                        ${sortedIds.map(wkId => {
+                            const w = state.weeks[wkId];
+                            const isActive = wkId === state.activeWeekId;
+                            const isCurrent = wkId === CURRENT_MONDAY;
+                            const isPast = wkId < CURRENT_MONDAY;
+                            const entries = countWeekFilledEntries(w);
+
+                            let statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-linen text-ink-700">À venir</span>';
+                            if (isCurrent) statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-forest-100 text-forest-800">Semaine en cours</span>';
+                            else if (isPast) statusBadge = '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">Semaine passée</span>';
+
+                            return `
+                                <div class="tactile-card rounded-2xl p-5 flex flex-col justify-between gap-4 ${isActive ? 'ring-2 ring-forest-700 border-forest-700' : ''}">
+                                    <div class="space-y-2">
+                                        <div class="flex items-center justify-between gap-2">
+                                            ${statusBadge}
+                                            ${isActive ? '<span class="text-[11px] font-bold text-forest-700"><i class="fa-solid fa-check mr-1"></i>Active</span>' : ''}
+                                        </div>
+                                        <h3 class="font-display font-bold text-base text-ink-900">${escapeHTML(w.label)}</h3>
+                                        <p class="text-xs text-ink-700/75">${entries} élément(s) planifié(s) (repas, batch, activités enfants)</p>
+                                    </div>
+
+                                    <div class="flex flex-wrap items-center gap-1.5 pt-3 border-t border-linen">
+                                        <button onclick="selectActiveWeek('${wkId}'); switchTab('dashboard');" class="px-3 py-1.5 rounded-xl bg-forest-700 text-cream text-xs font-bold hover:bg-forest-800">
+                                            Ouvrir
+                                        </button>
+                                        <button onclick="duplicateWeekToNext('${wkId}')" class="px-2.5 py-1.5 rounded-xl bg-linen hover:bg-forest-50 text-ink-800 text-xs font-bold" title="Dupliquer vers la semaine suivante">
+                                            <i class="fa-regular fa-copy mr-1"></i>Dupliquer
+                                        </button>
+                                        <button onclick="clearWeekMealsAndKids('${wkId}')" class="px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-bold" title="Vider les repas et activités de cette semaine">
+                                            Vider
+                                        </button>
+                                        ${sortedIds.length > 1 ? `
+                                            <button onclick="deleteSingleWeek('${wkId}')" class="ml-auto p-1.5 rounded-xl text-ink-700/45 hover:bg-terra-50 hover:text-terra-600 text-xs" title="Supprimer cette semaine">
+                                                <i class="fa-solid fa-trash-can"></i>
+                                            </button>
+                                        ` : ''}
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            `;
         }
 
         // =========================================================================
@@ -1638,7 +1863,6 @@ ${lowStock.length > 0 ? `- Stock faible (utiliser avec modération) : ${lowStock
                         </button>
                     </div>
 
-                    <!-- Cartes récapitulatives par zone -->
                     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                         ${zones.map(z => {
                             const itemsInZone = state.inventory.filter(i => i.location === z);
@@ -1659,7 +1883,6 @@ ${lowStock.length > 0 ? `- Stock faible (utiliser avec modération) : ${lowStock
                         }).join('')}
                     </div>
 
-                    <!-- Formulaire de saisie rapide -->
                     <form onsubmit="addProvisionItem(event)" class="tactile-card rounded-3xl p-5 sm:p-6 space-y-4">
                         <h3 class="font-display font-bold text-base text-ink-900"><i class="fa-solid fa-plus-circle text-terra-500 mr-1.5"></i> Saisir une provision alimentaire</h3>
                         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
@@ -1696,7 +1919,6 @@ ${lowStock.length > 0 ? `- Stock faible (utiliser avec modération) : ${lowStock
                         </div>
                     </form>
 
-                    <!-- Filtres -->
                     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 tactile-card p-4 rounded-2xl">
                         <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
                             ${['Tous', ...zones].map(z => `
@@ -1710,7 +1932,6 @@ ${lowStock.length > 0 ? `- Stock faible (utiliser avec modération) : ${lowStock
                         </div>
                     </div>
 
-                    <!-- Liste -->
                     <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                         ${filtered.map(item => {
                             let badge = 'bg-forest-100 text-forest-800';
@@ -2936,13 +3157,13 @@ ${lowStock.length > 0 ? `- Stock faible (utiliser avec modération) : ${lowStock
         function renderReadmeTab() {
             const modulesGuide = [
                 { icon: 'fa-sun', color: 'bg-forest-50 text-forest-700', title: '1. Planning & Jour', desc: 'Vue d’ensemble quotidienne synchronisée avec la semaine active. Basculez d’un jour à l’autre ou créez plusieurs semaines types.' },
-                { icon: 'fa-broom', color: 'bg-terra-50 text-terra-600', title: '2. Ménage (Appartement 4 ½)', desc: 'Rotation pièce par pièce (Cuisine, Salle de bain, Chambre 1, Chambre 2, Salon) par blocs de 15 minutes avec minuteur intégré.' },
-                { icon: 'fa-kitchen-set', color: 'bg-forest-50 text-forest-700', title: '3. Provisions & Garde-manger', desc: 'Inventaire complet (Congélateur, Frigo, Garde-manger, Épices). Basculez le statut en un clic et alimentez la liste de courses.' },
-                { icon: 'fa-utensils', color: 'bg-terra-50 text-terra-600', title: '4. Nourriture & Batch Cooking', desc: 'Semainier de repas aligné sur votre fenêtre alimentaire (07:00 – 17:00), liste de préparations du week-end et liste de courses.' },
-                { icon: 'fa-shapes', color: 'bg-forest-50 text-forest-700', title: '5. Activités Enfants (5 ans & 3 ans)', desc: 'Objectifs hebdomadaires et activités ciblées (lecture phonétique, dénombrement, motricité fine, tri et autonomie).' },
-                { icon: 'fa-shirt', color: 'bg-terra-50 text-terra-600', title: '6. Vêtements (Catalogue visuel)', desc: 'Fiches avec photo compressée automatiquement, tri par membre du foyer et bascule entre « À utiliser », « Mis de côté » et « À donner ».' },
-                { icon: 'fa-heart-pulse', color: 'bg-forest-50 text-forest-700', title: '7. Soins de Beauté & Santé', desc: 'Routines quotidiennes/hebdomadaires, trousse à pharmacie & produits avec péremption, et rappels de suivis dentaires ou médicaux.' },
-                { icon: 'fa-calendar-days', color: 'bg-terra-50 text-terra-600', title: '8. Agenda, Famille & Gemini', desc: 'Calendrier mensuel, suivi des appels proches (Canada & étranger) et génération de prompts Gemini selon vos provisions.' }
+                { icon: 'fa-layer-group', color: 'bg-terra-50 text-terra-600', title: '2. Espace Semaines & Ménage', desc: 'Chaque semaine dispose automatiquement de son espace local sur la tablette : dupliquez, videz ou nettoyez les semaines passées quand vous le souhaitez.' },
+                { icon: 'fa-broom', color: 'bg-forest-50 text-forest-700', title: '3. Ménage (Appartement 4 ½)', desc: 'Rotation pièce par pièce (Cuisine, Salle de bain, Chambre 1, Chambre 2, Salon) par blocs de 15 minutes avec minuteur intégré.' },
+                { icon: 'fa-kitchen-set', color: 'bg-terra-50 text-terra-600', title: '4. Provisions & Garde-manger', desc: 'Inventaire complet (Congélateur, Frigo, Garde-manger, Épices). Basculez le statut en un clic et alimentez la liste de courses.' },
+                { icon: 'fa-utensils', color: 'bg-forest-50 text-forest-700', title: '5. Nourriture & Batch Cooking', desc: 'Semainier de repas aligné sur votre fenêtre alimentaire (07:00 – 17:00), liste de préparations du week-end et liste de courses.' },
+                { icon: 'fa-shapes', color: 'bg-terra-50 text-terra-600', title: '6. Activités Enfants (5 ans & 3 ans)', desc: 'Objectifs hebdomadaires et activités ciblées (lecture phonétique, dénombrement, motricité fine, tri et autonomie).' },
+                { icon: 'fa-shirt', color: 'bg-forest-50 text-forest-700', title: '7. Vêtements (Catalogue visuel)', desc: 'Fiches avec photo compressée automatiquement, tri par membre du foyer et bascule entre « À utiliser », « Mis de côté » et « À donner ».' },
+                { icon: 'fa-heart-pulse', color: 'bg-terra-50 text-terra-600', title: '8. Soins, Agenda, Famille & Gemini', desc: 'Routines de beauté/santé, calendrier mensuel, suivi des appels proches et génération de prompts Gemini selon vos provisions.' }
             ];
 
             return `
@@ -3076,6 +3297,7 @@ ${lowStock.length > 0 ? `- Stock faible (utiliser avec modération) : ${lowStock
             const content = document.getElementById('app-content');
             switch (state.activeTab) {
                 case 'dashboard': content.innerHTML = renderDashboard(); break;
+                case 'weeks': content.innerHTML = renderWeeksManagerTab(); break;
                 case 'cleaning': content.innerHTML = renderCleaningTab(); break;
                 case 'provisions': content.innerHTML = renderProvisionsTab(); break;
                 case 'food': content.innerHTML = renderFoodTab(); break;
